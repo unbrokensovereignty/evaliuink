@@ -89,6 +89,31 @@
   100% { transform: translateY(24px) scaleY(0); }
 }
 
+/* Squarespace guard (bug hunt R1 H1/M1, 2026-12-13). Squarespace's site-wide animation also tags the hero's
+   own h1 and p (they sit in a Code block) with preFade/fadeIn (or preClip/clipIn), plus inline timing. Its
+   `.fadeIn { opacity: 1 !important }` showed the intro line over the label from load and kept "Scroll" on
+   screen for the whole pin. The hero runs its own motion, so here Squarespace's classes do nothing: no fade,
+   wipe or delay, and the hero's own show/hide states win (!important, and more specific than .fadeIn).
+   Screen only, so the print rules at the end still show everything. Locally nothing changes (the stand-in
+   never tags the hero). */
+@media screen {
+  .hero.hero--3d :is(.preFade, .fadeIn, .preClip, .clipIn, .preScale, .scaleIn, .preSlide, .slideIn, .preFlex, .flexIn) {
+    -webkit-clip-path: none !important; clip-path: none !important; animation: none !important; transition-delay: 0s !important;
+  }
+  .hero.hero--3d .wordmark, .hero.hero--3d .hero__copy > .label, .hero.hero--3d .hero__line { opacity: 1 !important; visibility: visible !important; }
+  .hero.hero--3d .wordmark { transition: none !important; }
+  .hero.hero--3d .hero__copy > .label { transition: none !important; }
+  .hero.hero--3d[data-3d="loading"] .hero__line,
+  .hero.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { opacity: 0 !important; }
+  .hero.hero--3d .hero__line { transition: none !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy > .label { transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__line { transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] > .label { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: opacity 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms, transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms !important; }
+  .hero.hero--3d .hero__hint { opacity: 0 !important; visibility: visible !important; transition: opacity 200ms ease !important; }
+  .hero.hero--3d[data-3d="ready"]:not([data-scrolled]) .hero__hint { opacity: 1 !important; transition: opacity 300ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 600ms !important; }
+}
+
 /* Label and hint can sit over the statue at any width: solid black keeps 4.5:1 or better. */
 .hero--3d .hero__copy > .label, .hero--3d .hero__hint { color: var(--black, #111111); }
 

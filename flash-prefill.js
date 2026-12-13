@@ -53,9 +53,13 @@
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   };
+  // Squarespace's dropdown starts on <option value="Choose one" disabled selected>, so select.value is not
+  // empty. A placeholder is an empty, disabled or "Choose one" / "Select" option (R1 hunt M2).
+  const isPlaceholder = (o) => !o || !o.value || o.disabled || /^(choose|select|pick)\b/i.test(o.value.trim())
+    || /^(choose|select|pick)\b/i.test(o.textContent.trim());
   const pick = (select, match) => {
-    if (!(select instanceof HTMLSelectElement) || select.value) return false;
-    const opt = [...select.options].find((o) => o.value && match(norm(o.textContent), o.value.toLowerCase()));
+    if (!(select instanceof HTMLSelectElement) || !isPlaceholder(select.options[select.selectedIndex])) return false;
+    const opt = [...select.options].find((o) => !isPlaceholder(o) && match(norm(o.textContent), o.value.toLowerCase()));
     if (!opt) return false;
     setValue(select, opt.value);
     return true;
@@ -85,7 +89,7 @@
     // Any other value (typed by hand into the link) leaves "Choose one", so the visitor picks.
     const want = colourOption(values.colour);
     if (want) pick(control((t) => /^black and gr[ae]y or colo/.test(t)), (t, v) => want.test(t) || want.test(v));
-    if (did[0]) {
+    if (did[0] && !document.querySelector('.evl-prefill-note')) {
       const note = document.createElement('p');
       note.className = 'evl-prefill-note';
       note.setAttribute('role', 'status');
@@ -96,8 +100,12 @@
   };
 
   const start = () => {
-    if (fill()) return;
-    const mo = new MutationObserver(() => { if (fill()) stop(); });
+    if (fill()) {
+      // Squarespace's form may redraw after load and reset a field: look again a few times (never overwrites a choice).
+      for (const ms of [400, 1200, 3000]) setTimeout(fill, ms);
+      return;
+    }
+    const mo = new MutationObserver(() => { if (fill()) { stop(); for (const ms of [400, 1200, 3000]) setTimeout(fill, ms); } });
     const t = setTimeout(() => stop(), 10000);
     const stop = () => { mo.disconnect(); clearTimeout(t); };
     mo.observe(document.body, { childList: true, subtree: true });

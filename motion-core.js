@@ -249,7 +249,10 @@
 // -----------------------------------------------------------------------------------------------------
 (() => {
   if (!('MutationObserver' in window) || !('Promise' in window)) return;
-  const HOLD_MAX = 6000; // ms: the longest a photo waits for its picture
+  // ms: a photo waits for its picture this long; if the picture is still downloading then (a slow line, or
+  // a wide screen whose fast scroll queued many pictures; R1 devices bug), up to HOLD_LONG in all.
+  const HOLD_MAX = 6000;
+  const HOLD_LONG = 15000;
   const SKIP = '.hero--3d, dialog, [aria-modal="true"]'; // the 3D hero and the photo viewer run their own motion
   const IN = /(^|\s)(clipIn|fadeIn|scaleIn|slideIn|flexIn)(\s|$)/; // Squarespace's "playing" classes
   // A block that has not started its entrance yet (or is waiting here): its photos are covered by it.
@@ -270,7 +273,23 @@
     img.addEventListener('load', on);
     img.addEventListener('error', on);
   }).then(() => decoded(img));
-  const ready = (imgs) => Promise.race([Promise.all(imgs.map(whenReady)), new Promise((r) => setTimeout(r, HOLD_MAX))]);
+  // Requested and still arriving (not a picture with no source yet, or a 1px placeholder that has loaded).
+  const downloading = (img) => !img.complete && /^(https?:|\/)/.test(img.currentSrc || img.src || '') && navigator.onLine !== false;
+  // Resolves when every picture is there (or failed); at HOLD_MAX it lets go unless some are still downloading,
+  // and then waits only for those, HOLD_LONG at most. Never rejects, never waits forever.
+  const ready = (imgs) => new Promise((done) => {
+    let over = false;
+    let t1 = 0;
+    let t2 = 0;
+    const finish = () => { if (!over) { over = true; clearTimeout(t1); clearTimeout(t2); done(); } };
+    Promise.all(imgs.map(whenReady)).then(finish, finish);
+    t1 = setTimeout(() => {
+      const still = imgs.filter(downloading);
+      if (!still.length) finish();
+      else Promise.all(still.map(whenReady)).then(finish, finish);
+    }, HOLD_MAX);
+    t2 = setTimeout(finish, HOLD_LONG);
+  });
 
   const firstSlide = (img) => !img.closest('.swipe__slide')?.previousElementSibling;
   const near = (el) => {
@@ -288,10 +307,26 @@
     if (!waitFor.length) return;
     block.classList.add('evl-wait');
     ready(waitFor).then(() => {
+      if (!block.classList.contains('evl-wait')) return; // already let go (keyboard focus, below)
       block.classList.remove('evl-wait');
       block.dispatchEvent(new Event('evl-ready')); // the local stand-in waits for this before it tidies up
     });
   }
+
+  // Keyboard focus on a waiting photo, inside it or on the link around it (R1 A1, A2): it shows at once,
+  // with no fade, and the wait ends for good, so moving focus away never hides it again.
+  const letGo = (el) => {
+    el.style.setProperty('transition', 'none', 'important');
+    if (el.classList.contains('evl-wait')) { el.classList.remove('evl-wait'); el.dispatchEvent(new Event('evl-ready')); }
+    el.classList.remove('evl-img-wait', 'evl-img');
+    void el.offsetWidth; // the shown state lands with no transition...
+    requestAnimationFrame(() => el.style.removeProperty('transition')); // ...then the page's own timing returns
+  };
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t || t.nodeType !== 1) return;
+    document.querySelectorAll('main .evl-wait, main img.evl-img-wait').forEach((el) => { if (el.contains(t) || t.contains(el)) letGo(el); });
+  }, true);
 
   // A picture with no entrance left to wait for, coming into view still loading: it fades in once loaded.
   const seen = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
@@ -303,6 +338,7 @@
       seen.unobserve(img);
       img.classList.add('evl-img', 'evl-img-wait');
       ready([img]).then(() => {
+        if (!img.classList.contains('evl-img')) return; // already shown by keyboard focus
         img.classList.remove('evl-img-wait'); // fades in (evl-img carries the transition)...
         setTimeout(() => img.classList.remove('evl-img'), 700); // ...then the page's own transitions return
       });
@@ -326,4 +362,37 @@
   // Blocks that started before this script ran, and the pictures already on the page.
   document.querySelectorAll('main :is(.clipIn, .fadeIn, .scaleIn, .slideIn, .flexIn)').forEach(hold);
   watch(document);
+})();
+
+// -----------------------------------------------------------------------------------------------------
+// 4. Book pill beside the burger on phones (owner 2026-11-15: the header Book button is a black pill on PC
+// AND phone; bug hunt R1 M6). Squarespace's phone header shows only the name and the burger, and its editor
+// has no setting to show the header button there (move log, step 1). So this copies the header's Book link
+// into the phone header bar, just left of the burger. The look is in motion-core.css section 5 (Custom CSS);
+// that section also makes Book inside the opened burger menu a pill. The phone bar only shows on narrow
+// screens, so the pill does too. Locally (no Squarespace header) this does nothing.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  const header = document.getElementById('header');
+  if (!header || !('MutationObserver' in window)) return;
+  const place = () => {
+    if (header.querySelector('.evl-book')) return true;
+    const bar = header.querySelector('.header-display-mobile');
+    const burger = bar && bar.querySelector('.header-burger');
+    const src = header.querySelector('.header-actions .btn[href], .header-menu-cta a[href]');
+    if (!burger || !src) return false;
+    const a = document.createElement('a');
+    a.className = 'evl-book';
+    a.href = src.getAttribute('href');
+    a.textContent = (src.textContent || '').trim() || 'Book';
+    const cs = getComputedStyle(src); // the button font chosen in Site Styles
+    a.style.fontFamily = cs.fontFamily;
+    a.style.fontWeight = cs.fontWeight;
+    burger.parentNode.insertBefore(a, burger);
+    return true;
+  };
+  if (place()) return;
+  const mo = new MutationObserver(() => { if (place()) mo.disconnect(); });
+  mo.observe(header, { childList: true, subtree: true });
+  setTimeout(() => mo.disconnect(), 10000);
 })();
