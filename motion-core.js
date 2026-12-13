@@ -223,3 +223,107 @@
     afterHero(() => import(LENIS_URL).then(({ default: Lenis }) => smooth(Lenis)).catch(() => {})); // no Lenis (offline, blocked): normal scrolling
   }
 })();
+
+// -----------------------------------------------------------------------------------------------------
+// 3. Photos wait for their picture (owner 2026-12-13: "some images like gallery photos just appear when you
+// scroll far enough, like they're actively loading. I would prefer if they loaded in with your fade")
+// A photo's entrance (Emerge on the gallery and Home photos, the flash cards and the flash drawings; Clip on
+// the About portrait) starts the moment its block enters the window. On a slow connection, or when the
+// visitor scrolls fast, the picture had often not arrived yet: the entrance played over an empty box and the
+// picture popped in after it. Now:
+// - When a block starts its entrance (Squarespace's own script, or the local stand-in, adds clipIn to it),
+//   and a picture in it that is on or near the screen has not loaded yet, the block gets the class evl-wait.
+//   motion-core.css keeps a block with that class in its hidden start state.
+// - Once each of those pictures has loaded and been decoded (or has failed), the class goes and the block's
+//   own entrance plays from its start, so the photo comes into focus with its picture. Safety: the class
+//   goes after 6s whatever happens, so nothing can stay hidden.
+// - A picture with no entrance of its own (or whose block has already played, e.g. a tall gallery block,
+//   or a swipe photo swiped into view) that comes into view still loading fades in once it has loaded
+//   (classes evl-img and evl-img-wait, same 0.6s blur-to-sharp as Emerge).
+// Only the first photo of a swipe set counts for its block (the others sit to the side until swiped).
+// Pictures that have already loaded are never held, so on a fast connection nothing changes.
+// Squarespace: this file loads from Code Injection > Footer on every page (8.10); the CSS half is section 4
+// of motion-core.css (Custom CSS). It works with Squarespace's own lazy loader too: a picture with no
+// source yet (data-src) counts as not loaded until its load event.
+// No reduced-motion fallbacks (owner decision, CLAUDE.md).
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  if (!('MutationObserver' in window) || !('Promise' in window)) return;
+  const HOLD_MAX = 6000; // ms: the longest a photo waits for its picture
+  const SKIP = '.hero--3d, dialog, [aria-modal="true"]'; // the 3D hero and the photo viewer run their own motion
+  const IN = /(^|\s)(clipIn|fadeIn|scaleIn|slideIn|flexIn)(\s|$)/; // Squarespace's "playing" classes
+  // A block that has not started its entrance yet (or is waiting here): its photos are covered by it.
+  const PENDING = '.preClip:not(.clipIn), .preFade:not(.fadeIn), .preScale:not(.scaleIn), .preSlide:not(.slideIn), .preFlex:not(.flexIn), .evl-wait';
+
+  const loaded = (img) => img.complete && img.naturalWidth > 1; // > 1: a 1px placeholder is not the picture
+  const failed = (img) => img.complete && !!img.currentSrc && img.naturalWidth === 0;
+  // Resolves once the picture has loaded and been decoded, or has failed. Never rejects.
+  const decoded = (img) => (img.decode ? img.decode() : Promise.resolve()).catch(() => {});
+  const whenReady = (img) => new Promise((done) => {
+    if (loaded(img) || failed(img)) return done();
+    const on = (e) => {
+      if (e.type === 'load' && !loaded(img)) return; // a placeholder arrived: wait for the real picture
+      img.removeEventListener('load', on);
+      img.removeEventListener('error', on);
+      done();
+    };
+    img.addEventListener('load', on);
+    img.addEventListener('error', on);
+  }).then(() => decoded(img));
+  const ready = (imgs) => Promise.race([Promise.all(imgs.map(whenReady)), new Promise((r) => setTimeout(r, HOLD_MAX))]);
+
+  const firstSlide = (img) => !img.closest('.swipe__slide')?.previousElementSibling;
+  const near = (el) => {
+    const r = el.getBoundingClientRect();
+    return (r.width > 0 || r.height > 0) && r.bottom > -innerHeight / 2 && r.top < innerHeight * 1.5;
+  };
+
+  // A block has just started its entrance: hold it while its pictures on or near the screen still load.
+  function hold(block) {
+    if (block.classList.contains('evl-wait') || !block.closest('main') || block.closest(SKIP)) return;
+    const all = (block.tagName === 'IMG' ? [block] : [...block.querySelectorAll('img')]).filter(firstSlide);
+    if (!all.length) return;
+    const nearby = all.filter(near);
+    const waitFor = (nearby.length ? nearby : all.slice(0, 1)).filter((img) => !loaded(img));
+    if (!waitFor.length) return;
+    block.classList.add('evl-wait');
+    ready(waitFor).then(() => {
+      block.classList.remove('evl-wait');
+      block.dispatchEvent(new Event('evl-ready')); // the local stand-in waits for this before it tidies up
+    });
+  }
+
+  // A picture with no entrance left to wait for, coming into view still loading: it fades in once loaded.
+  const seen = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      const img = e.target;
+      if (loaded(img) || failed(img)) { seen.unobserve(img); continue; }
+      if (img.closest(PENDING)) continue; // its block's entrance (and hold) covers it
+      seen.unobserve(img);
+      img.classList.add('evl-img', 'evl-img-wait');
+      ready([img]).then(() => {
+        img.classList.remove('evl-img-wait'); // fades in (evl-img carries the transition)...
+        setTimeout(() => img.classList.remove('evl-img'), 700); // ...then the page's own transitions return
+      });
+    }
+  }, { rootMargin: '10% 0px' }) : null;
+  const watch = (root) => {
+    if (!seen) return;
+    const imgs = root.tagName === 'IMG' ? [root] : root.querySelectorAll ? root.querySelectorAll('img') : [];
+    for (const img of imgs) if (img.closest('main') && !img.closest(SKIP) && !loaded(img)) seen.observe(img);
+  };
+
+  // Squarespace (and the stand-in) add clipIn when a block enters the window; this runs in the same task,
+  // before the browser draws, so the entrance never starts before the hold is on.
+  new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === 'attributes') {
+        if (IN.test(r.target.getAttribute('class') || '') && !IN.test(r.oldValue || '')) hold(r.target);
+      } else for (const n of r.addedNodes) if (n.nodeType === 1) watch(n);
+    }
+  }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  // Blocks that started before this script ran, and the pictures already on the page.
+  document.querySelectorAll('main :is(.clipIn, .fadeIn, .scaleIn, .slideIn, .flexIn)').forEach(hold);
+  watch(document);
+})();
