@@ -24,7 +24,8 @@
   // works there (confirm with Inspect). SKIP must match the list in motion-core.css (the hold rule).
   // ---------------------------------------------------------------------------------------------------
   const TITLES = 'main h1:not(.wordmark), main h2';
-  const SKIP = '.card, li, article, figure, dialog, form, .hero--3d';
+  // article:not(#page-regions): Squarespace wraps every section of a page in <article id="page-regions">; that one must not skip the titles.
+  const SKIP = '.card, li, article:not(#page-regions), figure, dialog, form, .hero--3d';
   const DUR = 700;
   const DELAYS = [0, 70, 130, 180, 220, 250]; // the gaps shrink, so it reads as one wave, not a metronome
   const root = document.documentElement;
