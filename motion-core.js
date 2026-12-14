@@ -236,7 +236,9 @@
 //   motion-core.css keeps a block with that class in its hidden start state.
 // - Once each of those pictures has loaded and been decoded (or has failed), the class goes and the block's
 //   own entrance plays from its start, so the photo comes into focus with its picture. Safety: the class
-//   goes after 6s whatever happens, so nothing can stay hidden.
+//   goes after 6s (15s while a picture is still downloading), so the block never stays hidden. A picture
+//   still not there then (a very slow line plus a fast scroll queues many pictures) stays hidden itself
+//   while its block plays, and fades in on its own when it arrives (evl-img, below), never a hard pop.
 // - A picture with no entrance of its own (or whose block has already played, e.g. a tall gallery block,
 //   or a swipe photo swiped into view) that comes into view still loading fades in once it has loaded
 //   (classes evl-img and evl-img-wait, same 0.6s blur-to-sharp as Emerge).
@@ -253,6 +255,9 @@
   // a wide screen whose fast scroll queued many pictures; R1 devices bug), up to HOLD_LONG in all.
   const HOLD_MAX = 6000;
   const HOLD_LONG = 15000;
+  // ms: a picture hidden on its own (below) shows after this long whatever happens, so nothing stays hidden
+  // for ever (a request that never answers). 1.5 Mbps and 46 big pictures queued need about 50s.
+  const LATE_MAX = 120000;
   const SKIP = '.hero--3d, dialog, [aria-modal="true"]'; // the 3D hero and the photo viewer run their own motion
   const IN = /(^|\s)(clipIn|fadeIn|scaleIn|slideIn|flexIn)(\s|$)/; // Squarespace's "playing" classes
   // A block that has not started its entrance yet (or is waiting here): its photos are covered by it.
@@ -308,6 +313,9 @@
     block.classList.add('evl-wait');
     ready(waitFor).then(() => {
       if (!block.classList.contains('evl-wait')) return; // already let go (keyboard focus, below)
+      // The cap ran out with a picture still on its way (2.02): the block plays its entrance now, but that
+      // picture stays hidden (in the same task, so it never shows half-loaded) and fades in once it is here.
+      for (const img of waitFor) if (!loaded(img) && !failed(img)) late(img);
       block.classList.remove('evl-wait');
       block.dispatchEvent(new Event('evl-ready')); // the local stand-in waits for this before it tidies up
     });
@@ -328,6 +336,22 @@
     document.querySelectorAll('main .evl-wait, main img.evl-img-wait').forEach((el) => { if (el.contains(t) || t.contains(el)) letGo(el); });
   }, true);
 
+  // A picture hidden on its own until it has arrived (loaded and decoded, or failed: a failed picture shows
+  // its empty frame as before), then it fades in, blur to sharp. No 6s/15s cap here: its block is already
+  // visible, and a picture still downloading has nothing to show yet; LATE_MAX is the last safety net.
+  function late(img) {
+    if (img.classList.contains('evl-img-wait')) return;
+    img.classList.add('evl-img', 'evl-img-wait');
+    seen?.unobserve(img);
+    let t = 0;
+    Promise.race([whenReady(img), new Promise((done) => { t = setTimeout(done, LATE_MAX); })]).then(() => {
+      clearTimeout(t);
+      if (!img.classList.contains('evl-img')) return; // already shown by keyboard focus
+      img.classList.remove('evl-img-wait'); // fades in (evl-img carries the transition)...
+      setTimeout(() => img.classList.remove('evl-img'), 700); // ...then the page's own transitions return
+    });
+  }
+
   // A picture with no entrance left to wait for, coming into view still loading: it fades in once loaded.
   const seen = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
     for (const e of entries) {
@@ -335,13 +359,7 @@
       const img = e.target;
       if (loaded(img) || failed(img)) { seen.unobserve(img); continue; }
       if (img.closest(PENDING)) continue; // its block's entrance (and hold) covers it
-      seen.unobserve(img);
-      img.classList.add('evl-img', 'evl-img-wait');
-      ready([img]).then(() => {
-        if (!img.classList.contains('evl-img')) return; // already shown by keyboard focus
-        img.classList.remove('evl-img-wait'); // fades in (evl-img carries the transition)...
-        setTimeout(() => img.classList.remove('evl-img'), 700); // ...then the page's own transitions return
-      });
+      late(img);
     }
   }, { rootMargin: '10% 0px' }) : null;
   const watch = (root) => {
