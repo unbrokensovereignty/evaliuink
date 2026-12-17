@@ -61,14 +61,19 @@
 .hero--3d[data-3d="loading"] .hero__copy > .label,
 .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) > .label { transform: translateY(var(--drop, 0px)); }
 .hero--3d[data-3d="loading"] .hero__line,
-.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { opacity: 0; transform: translateY(12px); pointer-events: none; }
-/* Transitions only once the statue is live, so the switch from the static layout at load is instant.
-   Exit: 200ms, all at once, so scrolling back never waits. Entrance: seen once per visit, so it
-   takes 600ms; the label begins to make room and the line follows 60ms later. */
-.hero--3d[data-3d="ready"] .hero__copy > .label { transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
-.hero--3d[data-3d="ready"] .hero__line { transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
-.hero--3d[data-3d="ready"] .hero__copy[data-reveal] > .label { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
-.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: opacity 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms, transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms; }
+.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { opacity: 0; transform: translateY(var(--drop, 0px)); pointer-events: none; }
+/* "Push up together" (owner pick 2026-12-17, docs/reports/hero-paragraph-c.md): the hidden line is carried
+   down by the same --drop as the label (and the phone veil), so label and line move as one block. The line
+   rises in right under the label and carries it up, fading in as it comes; the 10px gap never changes, so
+   the label never passes behind the line (it used to slide up through the half-visible line).
+   Transitions only once the statue is live, so the switch from the static layout at load is instant.
+   Entrance (seen once per visit): one 700ms move; the line fades in over 450ms from 80ms, so it is never
+   seen sliding up as a hard block. Exit: 260ms down together, the line fades out in 160ms, no delay,
+   so scrolling back never waits. The same timings are repeated in the Squarespace guard below. */
+.hero--3d[data-3d="ready"] .hero__copy > .label { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+.hero--3d[data-3d="ready"] .hero__line { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+.hero--3d[data-3d="ready"] .hero__copy[data-reveal] > .label { transition: transform 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: transform 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 450ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 80ms; }
 
 /* "Scroll" shows only once scrolling does something: just after the canvas has faded in, and
    it leaves at the first scroll. */
@@ -106,10 +111,10 @@
   .hero.hero--3d[data-3d="loading"] .hero__line,
   .hero.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { opacity: 0 !important; }
   .hero.hero--3d .hero__line { transition: none !important; }
-  .hero.hero--3d[data-3d="ready"] .hero__copy > .label { transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
-  .hero.hero--3d[data-3d="ready"] .hero__line { transition: opacity 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
-  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] > .label { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
-  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: opacity 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms, transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 60ms !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy > .label { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__line { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 160ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] > .label { transition: transform 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: transform 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 450ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 80ms !important; }
   .hero.hero--3d .hero__hint { opacity: 0 !important; visibility: visible !important; transition: opacity 200ms ease !important; }
   .hero.hero--3d[data-3d="ready"]:not([data-scrolled]) .hero__hint { opacity: 1 !important; transition: opacity 300ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 600ms !important; }
 }
@@ -127,8 +132,8 @@
   }
   .hero--3d[data-3d="loading"] .hero__copy::before,
   .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal])::before { transform: translateY(var(--drop, 0px)); }
-  .hero--3d[data-3d="ready"] .hero__copy::before { transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
-  .hero--3d[data-3d="ready"] .hero__copy[data-reveal]::before { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+  .hero--3d[data-3d="ready"] .hero__copy::before { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+  .hero--3d[data-3d="ready"] .hero__copy[data-reveal]::before { transition: transform 700ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
   /* Static (and without the script): the drawing fills the band between the wordmark and the full
      copy. After a failed load this replaces the loading position, whose stems the label would
      cover once the line is back. */
@@ -176,6 +181,21 @@
 @media (max-height: 300px) {
   .hero--3d[data-3d="loading"] .hero__copy > .label,
   .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) > .label { transform: translateY(min(var(--drop, 0px), 100vh - 40px - 100%)); transform: translateY(min(var(--drop, 0px), 100lvh - 40px - 100%)); }
+  /* Here the label's drop can be shorter than --drop, and the line cannot use the same cap (its own 100%
+     is not the label's height), so it cannot ride with the label. It keeps a short 12px rise in place and
+     fades in only after the label has passed (200ms delay). Scrolling back, the line fades out first (120ms)
+     and the label then slides down (260ms from 120ms). Repeated with !important below, because the
+     Squarespace guard's timing wins on live. */
+  .hero--3d[data-3d="loading"] .hero__line,
+  .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { transform: translateY(12px); }
+  .hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 200ms, opacity 450ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 200ms; }
+  .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+  .hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) > .label { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 120ms; }
+}
+@media screen and (max-height: 300px) {
+  .hero.hero--3d[data-3d="ready"] .hero__copy[data-reveal] .hero__line { transition: transform 600ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 200ms, opacity 450ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 200ms !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) .hero__line { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), opacity 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) !important; }
+  .hero.hero--3d[data-3d="ready"] .hero__copy:not([data-reveal]) > .label { transition: transform 260ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) 120ms !important; }
 }
 
 /* Exit, "Sink" (owner pick R4-2 Q4): once the pin lets go, the statue sinks away slower than the page, so
