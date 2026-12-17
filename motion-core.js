@@ -93,11 +93,11 @@
     if (!h.getAttribute('style')) h.removeAttribute('style');
   };
 
-  // A late script (on live Squarespace it can arrive after the 1s hold in motion-core.css has run out):
+  // A late script (on live Squarespace it can arrive after the 4s hold in motion-core.css has run out):
   // a title the visitor can already see is left plain, so it never shows, vanishes and rises again.
   // Titles further down the page still rise when they scroll in. The hold is a CSS animation, so while
   // it runs the title still lists it; once it is over the title no longer does.
-  const holding = (h) => (h.getAnimations ? h.getAnimations().some((a) => a.animationName === 'title-hold') : performance.now() < 1000);
+  const holding = (h) => (h.getAnimations ? h.getAnimations().some((a) => a.animationName === 'title-hold') : performance.now() < 4000);
   const onScreen = (h) => { const r = h.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; };
 
   function titles() {
@@ -142,8 +142,8 @@
     document.fonts?.addEventListener?.('loadingdone', again);
   }
 
-  // Measure with the page's own fonts when they are there; wait for them a little at most (the hold in
-  // motion-core.css lasts 1s).
+  // Measure with the page's own fonts when they are there; wait for them a little at most (a font that
+  // arrives later re-splits the titles that have not played yet, see again() above).
   if (!document.fonts || document.fonts.status === 'loaded') titles();
   else Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 700))]).then(titles);
 
@@ -439,4 +439,190 @@
   all();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', all);
   document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href^="mailto:" i]'); if (a) tidy(a); }, true);
+})();
+
+// -----------------------------------------------------------------------------------------------------
+// 6. Blocks that come in by scrolling start at once (fix-phone-timing, owner 2026-12-17: on a phone "text
+// popping in late"). Squarespace gives every animated block on a page a delay by its place on the page:
+// block n of N waits n / N x 1.0s (measured live: the last paragraphs of a page waited 0.9-1.0s). That
+// cascade suits the first screen, where everything starts together. A block further down only starts when
+// it is scrolled into view, so the same delay was a pure wait: the paragraph sat empty in the window for up
+// to a second before it began to fade in, on every device. Now, from the visitor's first scroll on, every
+// block that has not started yet keeps only the small step between it and the first such block of its own
+// section (Squarespace's own order and spacing, about 20ms a block; at most 0.16s), so a heading, its text
+// and its button still come in one after another, at once. This is done ahead, while they wait below the
+// window (a delay changed in the same moment as the "in" class can come too late for the browser), and
+// again for blocks Squarespace tags later. The first screen keeps Squarespace's cascade. Photos, the FAQ
+// Wave, the footer and the titles set their own timing (with !important), so nothing changes there.
+// Locally the stand-in (sqs-animations.js) gives the same delays, so the demo behaves the same.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  if (!('MutationObserver' in window)) return;
+  const PENDING = '.preFade:not(.fadeIn), .preClip:not(.clipIn), .preScale:not(.scaleIn), .preSlide:not(.slideIn), .preFlex:not(.flexIn)';
+  const PRE = /(^|\s)pre(Fade|Clip|Scale|Slide|Flex)(\s|$)/;
+  const IN = /(^|\s)(clipIn|fadeIn|scaleIn|slideIn|flexIn)(\s|$)/;
+  const MAX = 0.16; // s: the longest a block waits for the blocks before it in its section
+  const delay = (el) => parseFloat(el.style.transitionDelay) || 0;
+  const group = (el) => el.closest('section') || el.parentElement;
+  const shorten = (els) => {
+    els = els.filter((el) => delay(el) > 0);
+    const base = new Map(); // section -> the smallest delay of these blocks in it
+    for (const el of els) { const g = group(el); const d = delay(el); if (!base.has(g) || d < base.get(g)) base.set(g, d); }
+    for (const el of els) el.style.transitionDelay = `${Math.min(delay(el) - base.get(group(el)), MAX).toFixed(3)}s`;
+  };
+  const pending = () => [...document.querySelectorAll(PENDING)];
+  let scrolled = false;
+  let queued = false;
+  addEventListener('scroll', function once() {
+    removeEventListener('scroll', once);
+    scrolled = true;
+    shorten(pending());
+  }, { passive: true });
+  new MutationObserver((records) => {
+    if (!scrolled) return;
+    const started = [];
+    let tagged = false;
+    for (const r of records) {
+      const c = r.target.getAttribute('class') || '', o = r.oldValue || '';
+      if (IN.test(c) && !IN.test(o)) started.push(r.target);
+      else if (PRE.test(c) && !PRE.test(o)) tagged = true;
+    }
+    if (started.length) shorten(started); // one that still had its long delay (most were shortened ahead)
+    if (tagged && !queued) { queued = true; requestAnimationFrame(() => { queued = false; shorten(pending()); }); }
+  }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+})();
+
+// -----------------------------------------------------------------------------------------------------
+// 7. Pictures load ahead of the visitor (fix-phone-timing, owner 2026-12-17: "Is it possible for the entire
+// website to be preloaded so all the animations play? ... the platform and device you visit on [should not]
+// affect the animations"). The grid photos and flash cards are loading="lazy": the browser only asks for a
+// picture when it is about to be seen (Safari on iPhone: almost at the edge of the window). On a phone line
+// the picture then arrived after the visitor got there, so its photo waited (empty frame, entrance late) and
+// the page felt like it was "actively loading". Now, once the page's first screen is shown (the window's
+// load event; on Home also once the statue is ready or has given up), every lazy picture of the page is
+// loaded in turn, nearest to the window first (looking down the page before up), a few at a time, while the
+// visitor reads. Each one is the same file the page would load itself (the browser still picks it from
+// srcset/sizes for that screen), just earlier. Pictures near the window are decoded ahead too, so their
+// entrance starts with the picture ready. No timer guesses when anything is ready: the photo wait (section 3)
+// still holds a photo whose picture is not there yet, and plays its full entrance the moment it is.
+// - How many at once follows the connection when the browser tells (2g: 1, 3g: 2, else 4). Data Saver on:
+//   nothing is loaded ahead (the browser's own lazy loading stays).
+// - Once the page's own pictures are all there and the browser is idle, the first pictures of the other
+//   pages in the menu are fetched into the browser's cache, so a page change shows its photos at once
+//   (not on Data Saver or 2g/3g). Nothing else about those pages is loaded or run.
+// Squarespace: part of this file (Code Injection > Footer loads it). Its own image blocks are not lazy, so
+// they load with the page as before.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  if (!('Promise' in window) || !document.querySelectorAll) return;
+  const conn = navigator.connection || {};
+  if (conn.saveData) return;
+  const type = conn.effectiveType || '';
+  const LIMIT = /2g/.test(type) ? 1 : type === '3g' ? 2 : 4; // pictures downloading at once
+  const SKIP = '.hero--3d, dialog, [aria-modal="true"], [hidden]';
+  const PAGES_FIRST = 3; // pictures fetched ahead from each other page
+  const done = (img) => img.complete && (img.naturalWidth > 1 || !!img.currentSrc); // loaded, or failed
+  const lazy = () => [...document.querySelectorAll('main img[loading="lazy"]')].filter((i) => !i.closest(SKIP) && !done(i));
+  const active = new Set();
+  let started = false;
+  let queued = false;
+
+  // Distance from the window: pictures below come first, pictures above count double (the visitor reads down).
+  const distance = (img) => {
+    const r = img.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return 1e9; // not laid out (a hidden block): last
+    if (r.bottom >= 0 && r.top <= innerHeight) return 0;
+    return r.top > innerHeight ? r.top - innerHeight : -r.bottom * 2;
+  };
+  const finished = (img) => { active.delete(img); pump(); };
+  function pump() {
+    if (!started) return;
+    const left = lazy().filter((i) => !active.has(i));
+    if (!left.length) { if (!active.size) idle(otherPages); return; }
+    const order = left.map((i) => [distance(i), i]).sort((a, b) => a[0] - b[0]); // all reads, then writes
+    for (const [, img] of order) {
+      if (active.size >= LIMIT) break;
+      active.add(img);
+      img.addEventListener('load', () => finished(img), { once: true });
+      img.addEventListener('error', () => finished(img), { once: true });
+      setTimeout(() => finished(img), 30000); // a request that never answers gives its place up (it keeps loading)
+      img.loading = 'eager'; // the browser loads it now, the file it would have chosen itself
+      if (done(img)) finished(img);
+    }
+  }
+  // Scrolling changes what is nearest: the next free place goes to the picture nearest the new position.
+  // Pictures near the window that have arrived are decoded now, not in the frame their entrance starts.
+  const decodedAhead = new WeakSet();
+  const ahead = () => {
+    queued = false;
+    for (const img of document.querySelectorAll('main img')) {
+      if (decodedAhead.has(img) || !done(img) || !img.naturalWidth || img.closest(SKIP)) continue;
+      const r = img.getBoundingClientRect();
+      if (r.bottom > -innerHeight / 2 && r.top < innerHeight * 2 && (r.width || r.height)) { decodedAhead.add(img); img.decode?.().catch(() => {}); }
+    }
+  };
+  addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(ahead); } }, { passive: true });
+  document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG' && !queued) { queued = true; requestAnimationFrame(ahead); } }, true);
+
+  const idle = (fn) => ('requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200));
+  const start = () => { if (started) return; started = true; pump(); ahead(); };
+  // After the first screen: the load event (the pictures on the first screen are in), and on Home the statue
+  // (its model comes first). A visitor who scrolls before that starts it at once (but not inside the statue's
+  // own scroll on Home while it is still loading).
+  const hero = document.querySelector('.hero--3d');
+  const heroBusy = () => hero && hero.getAttribute('data-3d') === 'loading';
+  const whenHero = (fn) => {
+    if (!heroBusy()) return fn();
+    const mo = new MutationObserver(() => { if (!heroBusy()) { mo.disconnect(); fn(); } });
+    mo.observe(hero, { attributes: true, attributeFilter: ['data-3d'] });
+  };
+  const onLoad = () => whenHero(() => idle(start));
+  if (document.readyState === 'complete') onLoad(); else addEventListener('load', onLoad, { once: true });
+  addEventListener('scroll', function first() {
+    if (heroBusy() && hero.getBoundingClientRect().bottom > innerHeight) return; // still inside the statue's scroll
+    removeEventListener('scroll', first);
+    start();
+  }, { passive: true });
+
+  // The first pictures of the other pages in the menu, into the browser's cache, one at a time, each in a
+  // quiet moment. The page's HTML is only read for its first <img> tags (a text search, no page is built or run).
+  let others = false;
+  function otherPages() {
+    if (others || /2g|3g/.test(type) || !window.fetch) return;
+    others = true;
+    const here = location.pathname.replace(/\/$/, '');
+    const urls = [...new Set([...document.querySelectorAll('header a[href], #header a[href]')]
+      .map((a) => { try { return new URL(a.href, location.href); } catch { return null; } })
+      .filter((u) => u && u.origin === location.origin && /^https?:$/.test(u.protocol) && u.pathname.replace(/\/$/, '') !== here && !/\.(jpe?g|png|gif|webp|pdf)$/i.test(u.pathname))
+      .map((u) => u.origin + u.pathname))].slice(0, 6);
+    const abs = (v, base) => { try { return new URL(v.replace(/&amp;/g, '&'), base).href; } catch { return ''; } };
+    const attr = (tag, name) => (tag.match(new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, 'i')) || [])[1] || '';
+    const one = (src, srcset, sizes) => new Promise((ok) => {
+      const i = new Image();
+      i.decoding = 'async';
+      if ('fetchPriority' in i) i.fetchPriority = 'low';
+      i.onload = i.onerror = () => ok();
+      if (sizes) i.sizes = sizes;
+      if (srcset) i.srcset = srcset;
+      i.src = src;
+    });
+    const quiet = () => new Promise((ok) => idle(ok));
+    (async () => {
+      for (const url of urls) {
+        try {
+          await quiet();
+          const res = await fetch(url, { credentials: 'same-origin' });
+          if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) continue;
+          const html = await res.text();
+          const main = html.indexOf('<main');
+          const tags = (main < 0 ? '' : html.slice(main)).match(/<img\b[^>]*>/gi) || [];
+          for (const tag of tags.filter((x) => /\s(src|srcset)\s*=/i.test(x)).slice(0, PAGES_FIRST)) {
+            const srcset = attr(tag, 'srcset').split(',').map((c) => c.trim()).filter(Boolean)
+              .map((c) => { const [u, ...d] = c.split(/\s+/); return [abs(u, url), ...d].join(' '); }).join(', ');
+            await one(abs(attr(tag, 'src'), url), srcset, attr(tag, 'sizes'));
+          }
+        } catch { /* offline, or a page that cannot be read: skip it */ }
+      }
+    })();
+  }
 })();
