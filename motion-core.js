@@ -64,8 +64,12 @@
     }
     for (const f of found) { // 2. writes only
       f.h.setAttribute('aria-label', f.orig.replace(/\s+/g, ' ').trim());
-      // The spaces between the lines keep copied text whole.
-      f.h.innerHTML = f.lines.map((l, i) => `<span class="rl" aria-hidden="true"><span class="ri" style="--d: ${DELAYS[Math.min(i, DELAYS.length - 1)]}ms">${esc(l.join(' '))}</span></span>`).join(' ');
+      // No text at all between the lines (fix-owner-4, "BOOK A / TATTOO" gap): Squarespace writes its
+      // headings with white-space: pre-wrap, so a space between two line blocks was kept and drew an empty
+      // line between them until the title was put back. The space that keeps copied text whole sits at the
+      // end of each line instead, after the moving words; the line does not wrap (white-space: nowrap in
+      // motion-core.css), so that space is dropped at the line end and takes no room.
+      f.h.innerHTML = f.lines.map((l, i) => `<span class="rl" aria-hidden="true"><span class="ri" style="--d: ${DELAYS[Math.min(i, DELAYS.length - 1)]}ms">${esc(l.join(' '))}</span>${i < f.lines.length - 1 ? ' ' : ''}</span>`).join('');
       f.h.classList.add('rise');
     }
     // 3. reads only. A title that sizes to its text (a flex item beside a link, as in the gallery's
@@ -414,4 +418,25 @@
   const mo = new MutationObserver(() => { if (place()) mo.disconnect(); });
   mo.observe(header, { childList: true, subtree: true });
   setTimeout(() => mo.disconnect(), 10000);
+})();
+
+// -----------------------------------------------------------------------------------------------------
+// 5. Email links exactly "mailto:address" (owner 2026-12-17: the footer email opened
+// "mailto:evaliuink@gmail.com?", a question mark with nothing after it). Squarespace's Email link type
+// writes the subject part even when it is empty. Any mailto link whose extra fields are empty ("?",
+// "?subject=", "?subject=&body=") gets them removed; filled fields stay. Done at once and again on the
+// click itself (before the browser follows the link), so a link added later is caught too.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  const tidy = (a) => {
+    const href = a.getAttribute('href') || '';
+    const m = /^mailto:([^?#]*)\?([^#]*)$/i.exec(href.trim());
+    if (!m) return;
+    const keep = m[2].split('&').filter((p) => !/^[^=]*=?$/.test(p)); // a field with no value goes
+    a.setAttribute('href', `mailto:${m[1]}${keep.length ? `?${keep.join('&')}` : ''}`);
+  };
+  const all = () => document.querySelectorAll('a[href^="mailto:" i]').forEach(tidy);
+  all();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', all);
+  document.addEventListener('click', (e) => { const a = e.target.closest?.('a[href^="mailto:" i]'); if (a) tidy(a); }, true);
 })();
