@@ -13,16 +13,19 @@
    {
     "src": "img/gallery/thumb/g1-gloriosa-1.jpg",
     "srcset": "img/gallery/thumb/g1-gloriosa-1.jpg 450w, img/gallery/mid/g1-gloriosa-1.jpg 675w, img/gallery/large/g1-gloriosa-1.jpg 900w, img/gallery/g1-gloriosa-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g1-gloriosa-1.avif 450w, img/gallery/mid/g1-gloriosa-1.avif 675w, img/gallery/large/g1-gloriosa-1.avif 900w, img/gallery/g1-gloriosa-1.jpg 1125w",
     "sizes": "(min-width: 1800px) calc(25.4vw - 40px), (min-width: 768px) 23vw, (orientation: landscape) 23vw, 46vw"
    },
    {
     "src": "img/gallery/thumb/g2-hydrangeas-1.jpg",
     "srcset": "img/gallery/thumb/g2-hydrangeas-1.jpg 450w, img/gallery/mid/g2-hydrangeas-1.jpg 675w, img/gallery/large/g2-hydrangeas-1.jpg 900w, img/gallery/g2-hydrangeas-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g2-hydrangeas-1.avif 450w, img/gallery/mid/g2-hydrangeas-1.avif 675w, img/gallery/large/g2-hydrangeas-1.avif 900w, img/gallery/g2-hydrangeas-1.jpg 1125w",
     "sizes": "(min-width: 1800px) calc(25.4vw - 40px), (min-width: 768px) 23vw, (orientation: landscape) 23vw, 46vw"
    },
    {
     "src": "img/gallery/thumb/g3-mockingbird-on-rowan-branch-1.jpg",
     "srcset": "img/gallery/thumb/g3-mockingbird-on-rowan-branch-1.jpg 450w, img/gallery/mid/g3-mockingbird-on-rowan-branch-1.jpg 675w, img/gallery/large/g3-mockingbird-on-rowan-branch-1.jpg 900w, img/gallery/g3-mockingbird-on-rowan-branch-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g3-mockingbird-on-rowan-branch-1.avif 450w, img/gallery/mid/g3-mockingbird-on-rowan-branch-1.avif 675w, img/gallery/large/g3-mockingbird-on-rowan-branch-1.avif 900w, img/gallery/g3-mockingbird-on-rowan-branch-1.jpg 1125w",
     "sizes": "(min-width: 1800px) calc(25.4vw - 40px), (min-width: 768px) 23vw, (orientation: landscape) 23vw, 46vw"
    }
   ],
@@ -30,21 +33,25 @@
    {
     "src": "img/gallery/thumb/g1-gloriosa-1.jpg",
     "srcset": "img/gallery/thumb/g1-gloriosa-1.jpg 450w, img/gallery/mid/g1-gloriosa-1.jpg 675w, img/gallery/large/g1-gloriosa-1.jpg 900w, img/gallery/g1-gloriosa-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g1-gloriosa-1.avif 450w, img/gallery/mid/g1-gloriosa-1.avif 675w, img/gallery/large/g1-gloriosa-1.avif 900w, img/gallery/g1-gloriosa-1.jpg 1125w",
     "sizes": "(min-width: 1800px) 32vw, (min-width: 768px) 31vw, (orientation: landscape) 31vw, 46vw"
    },
    {
     "src": "img/gallery/thumb/g2-hydrangeas-1.jpg",
     "srcset": "img/gallery/thumb/g2-hydrangeas-1.jpg 450w, img/gallery/mid/g2-hydrangeas-1.jpg 675w, img/gallery/large/g2-hydrangeas-1.jpg 900w, img/gallery/g2-hydrangeas-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g2-hydrangeas-1.avif 450w, img/gallery/mid/g2-hydrangeas-1.avif 675w, img/gallery/large/g2-hydrangeas-1.avif 900w, img/gallery/g2-hydrangeas-1.jpg 1125w",
     "sizes": "(min-width: 1800px) 32vw, (min-width: 768px) 31vw, (orientation: landscape) 31vw, 46vw"
    },
    {
     "src": "img/gallery/thumb/g4-dried-lilies-1.jpg",
     "srcset": "img/gallery/thumb/g4-dried-lilies-1.jpg 450w, img/gallery/mid/g4-dried-lilies-1.jpg 675w, img/gallery/large/g4-dried-lilies-1.jpg 900w, img/gallery/g4-dried-lilies-1.jpg 1125w",
+    "avif": "img/gallery/thumb/g4-dried-lilies-1.avif 450w, img/gallery/mid/g4-dried-lilies-1.jpg 675w, img/gallery/large/g4-dried-lilies-1.jpg 900w, img/gallery/g4-dried-lilies-1.jpg 1125w",
     "sizes": "(min-width: 1800px) 32vw, (min-width: 768px) 31vw, (orientation: landscape) 31vw, 46vw"
    },
    {
     "src": "img/gallery/thumb/g6-japanese-lily-and-crystal-on-chest-1.jpg",
     "srcset": "img/gallery/thumb/g6-japanese-lily-and-crystal-on-chest-1.jpg 625w, img/gallery/mid/g6-japanese-lily-and-crystal-on-chest-1.jpg 938w, img/gallery/large/g6-japanese-lily-and-crystal-on-chest-1.jpg 1250w, img/gallery/g6-japanese-lily-and-crystal-on-chest-1.jpg 1563w",
+    "avif": "img/gallery/thumb/g6-japanese-lily-and-crystal-on-chest-1.avif 625w, img/gallery/mid/g6-japanese-lily-and-crystal-on-chest-1.avif 938w, img/gallery/large/g6-japanese-lily-and-crystal-on-chest-1.avif 1250w, img/gallery/g6-japanese-lily-and-crystal-on-chest-1.jpg 1563w",
     "sizes": "(min-width: 1800px) 32vw, (min-width: 768px) 31vw, (orientation: landscape) 31vw, 46vw"
    }
   ],
@@ -52,21 +59,25 @@
    {
     "src": "img/flash/thumb/f1-spider-lilies-1.jpg",
     "srcset": "img/flash/thumb/f1-spider-lilies-1.jpg 566w, img/flash/mid/f1-spider-lilies-1.jpg 848w, img/flash/f1-spider-lilies-1.jpg 1086w",
+    "avif": "img/flash/thumb/f1-spider-lilies-1.avif 566w, img/flash/mid/f1-spider-lilies-1.avif 848w, img/flash/f1-spider-lilies-1.jpg 1086w",
     "sizes": "(min-width: 1400px) 24vw, (min-width: 1024px) and (max-width: 1279px) and (orientation: landscape) 22.5vw, (min-width: 800px) 30vw, (orientation: landscape) 30vw, 46vw"
    },
    {
     "src": "img/flash/thumb/f2-beallara-orchids-1.jpg",
     "srcset": "img/flash/thumb/f2-beallara-orchids-1.jpg 566w, img/flash/mid/f2-beallara-orchids-1.jpg 848w, img/flash/f2-beallara-orchids-1.jpg 1086w",
+    "avif": "img/flash/thumb/f2-beallara-orchids-1.avif 566w, img/flash/mid/f2-beallara-orchids-1.avif 848w, img/flash/f2-beallara-orchids-1.jpg 1086w",
     "sizes": "(min-width: 1400px) 24vw, (min-width: 1024px) and (max-width: 1279px) and (orientation: landscape) 22.5vw, (min-width: 800px) 30vw, (orientation: landscape) 30vw, 46vw"
    },
    {
     "src": "img/flash/thumb/f3-columbine-1.jpg",
     "srcset": "img/flash/thumb/f3-columbine-1.jpg 566w, img/flash/mid/f3-columbine-1.jpg 848w, img/flash/f3-columbine-1.jpg 1086w",
+    "avif": "img/flash/thumb/f3-columbine-1.avif 566w, img/flash/mid/f3-columbine-1.avif 848w, img/flash/f3-columbine-1.jpg 1086w",
     "sizes": "(min-width: 1400px) 24vw, (min-width: 1024px) and (max-width: 1279px) and (orientation: landscape) 22.5vw, (min-width: 800px) 30vw, (orientation: landscape) 30vw, 46vw"
    },
    {
     "src": "img/flash/thumb/f4-brassia-orchids-1.jpg",
     "srcset": "img/flash/thumb/f4-brassia-orchids-1.jpg 566w, img/flash/mid/f4-brassia-orchids-1.jpg 848w, img/flash/f4-brassia-orchids-1.jpg 1086w",
+    "avif": "img/flash/thumb/f4-brassia-orchids-1.avif 566w, img/flash/mid/f4-brassia-orchids-1.avif 848w, img/flash/f4-brassia-orchids-1.jpg 1086w",
     "sizes": "(min-width: 1400px) 24vw, (min-width: 1024px) and (max-width: 1279px) and (orientation: landscape) 22.5vw, (min-width: 800px) 30vw, (orientation: landscape) 30vw, 46vw"
    }
   ],

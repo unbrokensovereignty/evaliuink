@@ -106,6 +106,7 @@
       jobs = splitAll([...document.querySelectorAll(TITLES)].filter((h) => !h.closest(SKIP) && (holding(h) || !onScreen(h))));
     } finally {
       root.setAttribute('data-titles', ''); // ends the hold in motion-core.css, split or not
+      root.classList.remove('evl-boot'); // hold-boot.js: the stretched hold of the other blocks goes back to its 4s safety
     }
     if (!jobs.size || !('IntersectionObserver' in window)) { jobs.forEach(restore); return; }
 
@@ -142,6 +143,9 @@
     document.fonts?.addEventListener?.('loadingdone', again);
   }
 
+  // Tells the head script hold-boot.js that this file runs and will end the stretched hold itself (in titles()),
+  // so it does not end it at DOMContentLoaded, before the titles are split (that can be up to 0.7s later).
+  window.__evlMotion = true;
   // Measure with the page's own fonts when they are there; wait for them a little at most (a font that
   // arrives later re-splits the titles that have not played yet, see again() above).
   if (!document.fonts || document.fonts.status === 'loaded') titles();
@@ -362,7 +366,10 @@
     for (const e of entries) {
       if (!e.isIntersecting) continue;
       const img = e.target;
-      if (loaded(img) || failed(img)) { seen.unobserve(img); continue; }
+      if (loaded(img) || failed(img)) { seen.unobserve(img); recheck.delete(img); continue; }
+      // Looked at again after a resize (below) and still drawing its old file while the new one arrives:
+      // nothing is empty on screen, so leave it as it is.
+      if (recheck.has(img) && img.naturalWidth > 1) { seen.unobserve(img); recheck.delete(img); continue; }
       if (img.closest(PENDING)) continue; // its block's entrance (and hold) covers it
       late(img);
     }
@@ -372,6 +379,76 @@
     const imgs = root.tagName === 'IMG' ? [root] : root.querySelectorAll ? root.querySelectorAll('img') : [];
     for (const img of imgs) if (img.closest('main') && !img.closest(SKIP) && !loaded(img)) seen.observe(img);
   };
+
+  // A resize or a turn (test 2.12, with AVIF <picture>). Two things can leave an empty box on screen:
+  // 1. A photo that has loaded: the browser can pick another file for the new width (the <source> or srcset
+  //    that fits it) and starts fetching it; Chrome can empty the <img> meanwhile, or keep drawing the old
+  //    file but count the photo as not loaded. So once a photo inside <picture> has loaded, the file it shows
+  //    is the only one left in its srcset lists (freeze, below): a resize has nothing new to fetch and the
+  //    photo stays as it is. The cost: after turning a phone or widening a window, a photo keeps the size
+  //    first chosen for it (the photo viewer still opens its own big copy).
+  // 2. A photo not loaded yet that is uncovered (its block already played) and lands on or near the screen
+  //    in the new layout: it is hidden in the resize event itself, before the browser draws the new size or
+  //    runs any frame callback, and fades in once its picture is here (late()).
+  // After that, every photo is looked at again by the watcher above one and two frames later, for a browser
+  // that picks a new file a frame late. Driven by events and frames, no timer.
+  const frozen = new WeakSet();
+  const keepOnly = (el, url) => {
+    const set = (el.getAttribute('srcset') || '').trim();
+    if (!set) return;
+    for (const part of set.split(',')) { // the site's file names have no commas; one that did would just not match
+      const [u, d] = part.trim().split(/\s+/);
+      if (!u) continue;
+      let abs = '';
+      try { abs = new URL(u, document.baseURI).href; } catch { continue; }
+      if (abs !== url) continue;
+      const one = d ? `${u} ${d}` : u; // same entry, same descriptor: the browser picks the very file it has
+      if (one !== set) el.setAttribute('srcset', one);
+      return;
+    }
+  };
+  const freeze = (img) => {
+    if (frozen.has(img) || !loaded(img) || !img.currentSrc || !img.parentElement || img.parentElement.tagName !== 'PICTURE') return;
+    if (!img.closest('main') || img.closest(SKIP)) return;
+    frozen.add(img);
+    const url = img.currentSrc;
+    for (const el of img.parentElement.children) if (el.tagName === 'SOURCE' || el === img) keepOnly(el, url);
+  };
+  document.addEventListener('load', (e) => { if (e.target && e.target.tagName === 'IMG') freeze(e.target); }, true);
+  document.querySelectorAll('main picture > img').forEach(freeze);
+
+  const recheck = new WeakSet();
+  const lookAgain = () => {
+    for (const img of document.querySelectorAll('main img')) {
+      if (img.closest(SKIP) || img.classList.contains('evl-img-wait')) continue;
+      recheck.add(img);
+      seen.unobserve(img); // observe() again gives a fresh first report, even for a photo watched before
+      seen.observe(img);
+    }
+  };
+  // In the resize event (before the new size is drawn): uncovered photos with no picture yet, on or near the
+  // screen in the new layout, hide now. Ones further away are caught by the watcher when they come near.
+  const hideEmpty = () => {
+    for (const img of document.querySelectorAll('main img')) {
+      if (img.closest(SKIP) || img.closest(PENDING) || img.classList.contains('evl-img-wait')) continue;
+      if (loaded(img) || failed(img) || !firstSlide(img) || !near(img)) continue;
+      late(img);
+    }
+  };
+  let lastSize = `${innerWidth}x${innerHeight}`;
+  let queued = false;
+  addEventListener('resize', () => {
+    if (!seen || `${innerWidth}x${innerHeight}` === lastSize) return;
+    hideEmpty();
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      lastSize = `${innerWidth}x${innerHeight}`;
+      lookAgain();
+      requestAnimationFrame(lookAgain);
+    });
+  });
 
   // Squarespace (and the stand-in) add clipIn when a block enters the window; this runs in the same task,
   // before the browser draws, so the entrance never starts before the hold is on.
