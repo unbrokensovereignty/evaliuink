@@ -505,8 +505,19 @@
 // srcset/sizes for that screen), just earlier. Pictures near the window are decoded ahead too, so their
 // entrance starts with the picture ready. No timer guesses when anything is ready: the photo wait (section 3)
 // still holds a photo whose picture is not there yet, and plays its full entrance the moment it is.
-// - How many at once follows the connection when the browser tells (2g: 1, 3g: 2, else 4). Data Saver on:
-//   nothing is loaded ahead (the browser's own lazy loading stays).
+// - How many at once follows the speed this visit actually measures (preload-r1, 2026-12-18), not a guess and
+//   not the browser's connection label (Safari on iPhone gives none, Chrome calls Slow 4G "4g"). From the
+//   browser's own timing of the pictures that already came in (Resource Timing; it works for pictures from
+//   the static host too, which share no sizes): the round trip, and how long the line needs for one picture.
+//   Then just enough pictures load at once to keep the line busy through a round trip (1 + round trip /
+//   time per picture, between 1 and 6). On a slow line that is 2, so the nearest picture arrives whole before
+//   the next ones instead of 4 sharing the line and all arriving late; on a fast line with long round trips
+//   it goes up. It is worked out again after every picture. Data Saver on: nothing is loaded ahead (the
+//   browser's own lazy loading stays).
+// - Order: the first screen's pictures come first (the browser loads them before the page's load event, and
+//   any still missing on the screen go first here, at high priority), then the rest by distance from the
+//   window. A picture still loading long after the measured speed says it should be done (4 times as long)
+//   gives its place up, so one stuck request never holds the queue (it keeps loading).
 // - Once the page's own pictures are all there and the browser is idle, the first pictures of the other
 //   pages in the menu are fetched into the browser's cache, so a page change shows its photos at once
 //   (not on Data Saver or 2g/3g). Nothing else about those pages is loaded or run.
@@ -520,15 +531,57 @@
   const SELF = (document.currentScript && document.currentScript.src) || (document.querySelector('script[src*="motion-core.js"]') || {}).src || '';
   const conn = navigator.connection || {};
   if (conn.saveData) return;
-  const type = conn.effectiveType || '';
-  const LIMIT = /2g/.test(type) ? 1 : type === '3g' ? 2 : 4; // pictures downloading at once
+  const type = conn.effectiveType || ''; // only for the other-page fetch below
+  const MAX = 6; // pictures downloading at once, at most (a browser opens about 6 connections to one host)
   const SKIP = '.hero--3d, dialog, [aria-modal="true"], [hidden]';
   const PAGES_FIRST = 3; // pictures fetched ahead from each other page
   const done = (img) => img.complete && (img.naturalWidth > 1 || !!img.currentSrc); // loaded, or failed
-  const lazy = () => [...document.querySelectorAll('main img[loading="lazy"]')].filter((i) => !i.closest(SKIP) && !done(i));
-  const active = new Set();
+  const asked = new WeakSet(); // pictures this script has asked for (never asked twice)
+  const lazy = () => [...document.querySelectorAll('main img[loading="lazy"]')].filter((i) => !i.closest(SKIP) && !done(i) && !asked.has(i));
+  const active = new Map(); // picture -> when it was asked for; a picture leaves when it is in or gives its place up
   let started = false;
   let queued = false;
+
+  // ---- The line's speed, from the browser's own timing of finished requests (nothing guessed).
+  const IMG_URL = /\.(jpe?g|png|webp|avif|gif)(\?|#|$)/i;
+  const isImg = (e) => e.initiatorType === 'img' || e.initiatorType === 'image' || IMG_URL.test(e.name);
+  // From the browser's cache: no line time to learn from.
+  const cached = (e) => e.deliveryType === 'cache' || (e.transferSize === 0 && e.encodedBodySize > 0);
+  // Round trip: request sent to first byte back. Only readable for same-site requests (and hosts that allow it).
+  const firstByte = (e) => (e.requestStart > 0 && e.responseStart >= e.requestStart ? e.responseStart - e.requestStart : -1);
+  const pics = []; // finished picture requests, oldest first (the last 40 kept)
+  const trips = []; // round-trip samples in ms (the last 12 kept)
+  const learn = (e) => {
+    const t = firstByte(e);
+    if (t >= 0) { trips.push(t); if (trips.length > 12) trips.shift(); }
+    if (isImg(e) && e.responseEnd > 0 && !cached(e)) { pics.push(e); if (pics.length > 40) pics.shift(); }
+  };
+  const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || null;
+  if (nav) learn(nav);
+  let observed = false;
+  try { new PerformanceObserver((l) => l.getEntries().forEach(learn)).observe({ type: 'resource', buffered: true }); observed = true; } catch { /* old browser: read the list below */ }
+  if (!observed && performance.getEntriesByType) performance.getEntriesByType('resource').forEach(learn);
+  const median = (a) => (a.length ? a.slice().sort((x, y) => x - y)[a.length >> 1] : 0);
+  // How many at once, and how long one picture should take at that pace (ms).
+  function pace() {
+    const rtt = median(trips) || conn.rtt || 0;
+    const last = pics.slice().sort((a, b) => a.responseEnd - b.responseEnd).slice(-8);
+    if (!last.length) return { at: 2, wait: nav ? (nav.responseEnd - nav.startTime) || Infinity : Infinity }; // nothing measured yet
+    const from = (e) => e.startTime + Math.min(rtt, e.duration); // its first byte could be here
+    const s = Math.min(...last.map(from));
+    const end = last[last.length - 1].responseEnd;
+    // Every picture that finished in that stretch, and the time the line spent on pictures in it (the
+    // stretches where at least one was coming in, joined). Pictures that shared the line come out right:
+    // 4 that arrive together after 4 seconds are 1 second each.
+    const span = pics.filter((e) => e.responseEnd > s && e.responseEnd <= end);
+    const iv = span.map((e) => [Math.max(s, from(e)), e.responseEnd]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+    let busy = 0, a0 = 0, b0 = 0;
+    for (const [a, b] of iv) { if (a > b0) { busy += b0 - a0; a0 = a; b0 = b; } else if (b > b0) b0 = b; }
+    busy += b0 - a0;
+    const per = span.length ? busy / span.length : 0; // ms of line per picture
+    const at = per > 0 ? Math.min(MAX, Math.max(1, 1 + Math.ceil(rtt / per))) : MAX; // keep the line busy through a round trip
+    return { at, wait: rtt + at * per };
+  }
 
   // Distance from the window: pictures below come first, pictures above count double (the visitor reads down).
   const distance = (img) => {
@@ -537,22 +590,37 @@
     if (r.bottom >= 0 && r.top <= innerHeight) return 0;
     return r.top > innerHeight ? r.top - innerHeight : -r.bottom * 2;
   };
-  const finished = (img) => { active.delete(img); pump(); };
+  let pending = false;
+  let recheck = 0;
+  const soon = () => { if (!pending) { pending = true; Promise.resolve().then(() => { pending = false; pump(); }); } };
   function pump() {
     if (!started) return;
-    const left = lazy().filter((i) => !active.has(i));
+    const { at, wait } = pace();
+    const now = performance.now();
+    let next = Infinity;
+    for (const [img, t] of active) {
+      if (done(img) || now >= t + wait * 4) active.delete(img); // in, or far past what the line allows: its place is free
+      else next = Math.min(next, t + wait * 4);
+    }
+    const left = lazy();
     if (!left.length) { if (!active.size) idle(otherPages); return; }
     const order = left.map((i) => [distance(i), i]).sort((a, b) => a[0] - b[0]); // all reads, then writes
-    for (const [, img] of order) {
-      if (active.size >= LIMIT) break;
-      active.add(img);
-      img.addEventListener('load', () => finished(img), { once: true });
-      img.addEventListener('error', () => finished(img), { once: true });
-      setTimeout(() => finished(img), 30000); // a request that never answers gives its place up (it keeps loading)
+    for (const [d, img] of order) {
+      if (active.size >= at) break;
+      asked.add(img);
+      active.set(img, now);
+      next = Math.min(next, now + wait * 4);
+      if (d === 0 && 'fetchPriority' in img) img.fetchPriority = 'high'; // on the screen now: before the rest
       img.loading = 'eager'; // the browser loads it now, the file it would have chosen itself
-      if (done(img)) finished(img);
+      if (done(img)) soon(); // already in the browser's cache: its place is free at once
     }
+    // Look again when a picture would pass its measured time (if none has come in by then).
+    clearTimeout(recheck);
+    if (next < Infinity) recheck = setTimeout(pump, Math.max(0, next - now) + 1);
   }
+  // Each picture that comes in (or fails) frees a place and teaches the pace.
+  document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') soon(); }, true);
+  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') soon(); }, true);
   // Scrolling changes what is nearest: the next free place goes to the picture nearest the new position.
   // Pictures near the window that have arrived are decoded now, not in the frame their entrance starts.
   const decodedAhead = new WeakSet();
@@ -596,6 +664,8 @@
   //   the same copy the page will. No other page's HTML is downloaded or read for pages on the list.
   // - Pictures this screen size will not show are skipped (the flash drawing beside a title on phones; the 2nd
   //   and later photos of a flash card are not on the list).
+  // - Home's entry starts with its statue script (hero3d.js, marked module), fetched before its drawing: the drawing
+  //   stays hidden until that script runs, so the two must arrive together (review-duet-1 item 4).
   // - A page missing from the list (live: About, FAQ and Book, whose pictures are Squarespace image blocks) falls
   //   back to reading its HTML once per visit for its first <img> tags (a text search, no page is built or run).
   let others = false;
@@ -630,6 +700,12 @@
       if (srcset) i.srcset = srcset;
       i.src = src;
     });
+    // A page's own module script (Home: hero3d.js), fetched the way the page's <script type="module"> will ask for
+    // it (CORS, no cookies across sites), so that request finds it in the cache. Home's still drawing stays hidden
+    // until hero3d.js has placed it on her torso (hero-core.css), so the script comes before the drawing: a drawing
+    // fetched ahead without it would show an empty stage until the script arrived (review-duet-1 item 4).
+    const script = (src) => fetch(src, { credentials: 'same-origin', priority: 'low' })
+      .then((r) => (r.ok ? r.arrayBuffer() : null), () => null).catch(() => null);
     const quiet = () => new Promise((ok) => idle(ok));
     const fromHtml = async (url) => {
       const res = await fetch(url, { credentials: 'same-origin' });
@@ -666,7 +742,10 @@
             // its HTML is read once, and only where its media matches (the title drawing pages: not on phones).
             const shown = items.filter((x) => !x.media || matchMedia(x.media).matches);
             if (shown.some((x) => x.html)) await fromHtml(url);
-            else for (const it of shown.slice(0, PAGES_FIRST)) await one(abs(it.src, LIST), absSet(avif && it.avif ? it.avif : it.srcset, LIST), it.sizes || '', !!it.cors);
+            else {
+              for (const it of shown.filter((x) => x.module)) await script(abs(it.src, LIST));
+              for (const it of shown.filter((x) => !x.module).slice(0, PAGES_FIRST)) await one(abs(it.src, LIST), absSet(avif && it.avif ? it.avif : it.srcset, LIST), it.sizes || '', !!it.cors);
+            }
           } else await fromHtml(url);
         } catch { /* offline, or a page that cannot be read: skip it */ }
         mark(key);

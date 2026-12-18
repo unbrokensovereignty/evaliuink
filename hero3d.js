@@ -730,10 +730,18 @@ async function init(section) {
         loadImage(new URL(tattooUrl, document.baseURI).href),
       ]),
       new Promise((_, reject) => {
-        const start = performance.now();
+        // Only time in view counts (r6 review M2), so a page opened in a background tab is not left on the
+        // still drawing. waited = visible ms so far; from = when it last came into view (0 while hidden).
+        let waited = 0, from = document.hidden ? 0 : performance.now();
+        const tally = () => {
+          const now = performance.now();
+          if (from) waited += now - from;
+          from = document.hidden ? 0 : now;
+        };
+        on(document, 'visibilitychange', tally);
         const check = () => {
-          const t = performance.now() - start;
-          if (dead || t >= LOAD_PATIENCE || (t >= LOAD_TIMEOUT && stillAway)) reject(new Error('timed out'));
+          tally();
+          if (dead || waited >= LOAD_PATIENCE || (waited >= LOAD_TIMEOUT && stillAway)) reject(new Error('timed out'));
           else giveUp = setTimeout(check, 250);
         };
         giveUp = setTimeout(check, LOAD_TIMEOUT);

@@ -3,6 +3,10 @@
  "pages": {
   "index": [
    {
+    "src": "hero3d.js",
+    "module": true
+   },
+   {
     "src": "hero-orchid.jpg",
     "cors": true
    },
