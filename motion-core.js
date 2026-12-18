@@ -519,6 +519,23 @@
 })();
 
 // -----------------------------------------------------------------------------------------------------
+// 5b. The footer email is hidden from address-harvesting bots (owner 2026-12-18, form-protection review).
+// The page itself never holds the address: the footer link is typed as text "evaliuink [at] gmail.com" with
+// the URL "#email". For a real visitor this puts the address together at load and makes the link
+// "mailto:" + address, with the address as its text. Bots that read the raw HTML find no address; with
+// scripts off, people still read "evaliuink [at] gmail.com".
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  const addr = ['evaliuink', 'gmail.com'].join('@');
+  const fill = () => document.querySelectorAll('a[href="#email"]').forEach((a) => {
+    a.setAttribute('href', `mailto:${addr}`);
+    a.textContent = addr;
+  });
+  fill();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fill);
+})();
+
+// -----------------------------------------------------------------------------------------------------
 // 6. Blocks that come in by scrolling start at once (fix-phone-timing, owner 2026-12-17: on a phone "text
 // popping in late"). Squarespace gives every animated block on a page a delay by its place on the page:
 // block n of N waits n / N x 1.0s (measured live: the last paragraphs of a page waited 0.9-1.0s). That
