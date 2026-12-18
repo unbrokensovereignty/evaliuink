@@ -715,3 +715,44 @@
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })();
+
+// -----------------------------------------------------------------------------------------------------
+// 9. Landmark names and form hints for screen readers (fix-r3, bug hunt R3 form-a11y P3, 2026-12-18).
+// - Squarespace's <nav> elements have no name, so a screen reader lists several identical "navigation" regions.
+//   Each unnamed one gets aria-label: the header links "Main", the phone menu "Mobile menu", the social icons
+//   "Social links". A nav that already has a name (the local build's own) is left alone.
+// - The live form's hint lines (p.description) are not tied to their fields. Each hint gets an id and every
+//   input, textarea, select and file input of that form item gets aria-describedby pointing at it, so the field
+//   is read with "I check ID at the appointment" and the picture rules. Squarespace re-renders the form, so a
+//   MutationObserver puts them back; it only writes when a value is missing (no loops). Locally (the demo's form
+//   is not a Squarespace .form-item) this does nothing.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  const NAV = [['.header-nav-list', 'Main'], ['.header-menu-nav-list', 'Mobile menu'], ['.sqs-svg-icon--list', 'Social links']];
+  const run = () => {
+    for (const nav of document.querySelectorAll('nav:not([aria-label]):not([aria-labelledby])')) {
+      const hit = NAV.find(([sel]) => nav.matches(sel) || nav.querySelector(sel) || nav.closest(sel));
+      nav.setAttribute('aria-label', hit ? hit[1] : (nav.closest('footer, #footer-sections') ? 'Footer' : 'Site'));
+    }
+    let n = 0;
+    for (const item of document.querySelectorAll('.form-item')) {
+      const hint = item.querySelector('p.description');
+      if (!hint || !hint.textContent.trim()) continue;
+      if (!hint.id) hint.id = 'evl-hint-' + (++n) + '-' + Math.random().toString(36).slice(2, 7);
+      for (const f of item.querySelectorAll('input:not([type="hidden"]), textarea, select')) {
+        if (f.tabIndex === -1 && f.closest('[aria-hidden="true"]')) continue; // the honeypot
+        const cur = (f.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+        if (!cur.includes(hint.id)) f.setAttribute('aria-describedby', cur.concat(hint.id).join(' '));
+      }
+    }
+  };
+  const start = () => {
+    run();
+    if (!('MutationObserver' in window)) return;
+    let t = 0;
+    const mo = new MutationObserver(() => { clearTimeout(t); t = setTimeout(run, 150); });
+    mo.observe(document.body, { childList: true, subtree: true });
+    setTimeout(() => mo.disconnect(), 60000); // the form and header are built within a few seconds
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+})();
