@@ -457,6 +457,7 @@ function inkOnStage(pose, env, share, fit) {
 }
 
 async function init(section) {
+  section.__evlInit = true; // the hero partial's early script leaves the loading layout to this script
   const stage = section.querySelector('.hero__stage');
   const canvas = section.querySelector('.hero__canvas');
   const mark = section.querySelector('.wordmark');
@@ -489,6 +490,12 @@ async function init(section) {
     copy?.removeAttribute('data-reveal');
     copy?.style.removeProperty('max-width'); // the close-up's narrow-screen hold (layout)
     section.removeAttribute('data-scrolled');
+    // Coming from the loading layout, the drawing, the phone veil and the bottom fade move: they are hidden for
+    // two frames while they do (hero-core.css data-switch), so the switch is no layout shift (bug hunt R2 perf 3).
+    if (/^(loading|ready)$/.test(section.getAttribute('data-3d') || '')) {
+      section.setAttribute('data-switch', '');
+      requestAnimationFrame(() => requestAnimationFrame(() => section.removeAttribute('data-switch')));
+    }
     section.setAttribute('data-3d', 'static');
     if (stillImg && stillAlt != null) stillImg.setAttribute('alt', stillAlt); // described again when the canvas is gone
     stillImg?.style.removeProperty('opacity'); // hidden while loading part-way through the pin (place below)

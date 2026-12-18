@@ -51,6 +51,15 @@
    (kept under the wordmark on wide screens). Pixel values from the stage top,
    so on desktop the drawing does not move if the hero falls back to its one-screen height. */
 .hero--3d[data-ink] .hero__fallback img { left: var(--ink-x); top: var(--ink-y); height: var(--ink-h); }
+/* The hero partial's early script sets the loading layout before the first paint, so on a slow line the drawing
+   would show in the plain spot and then jump to her torso when hero3d.js has measured it (layout shift, bug hunt
+   R2 perf 3). It stays unpainted until that spot is known; on a fast line that is before the first paint anyway. */
+.hero--3d[data-3d="loading"]:not([data-ink]) .hero__fallback img { visibility: hidden; }
+/* When the statue gives up (goStatic: a failed or very slow load), the still layout puts the drawing, the phone veil
+   and the bottom fade in other spots. Jumping there on screen was a layout shift of up to 0.22 on phones. For the two
+   frames of the switch (data-switch) they are hidden, so nothing visible moves; then the drawing fades in where it now is. */
+.hero--3d[data-switch] .hero__fallback img, .hero--3d[data-switch] .hero__copy::before, .hero--3d[data-switch] .hero__stage::after { visibility: hidden; opacity: 0; }
+.hero--3d[data-3d="static"] .hero__fallback img { transition: opacity 300ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
 
 /* Copy: the label at load; the line arrives as the close-up lands (the script sets data-reveal). */
 .hero__copy { position: sticky; bottom: 40px; z-index: 2; display: grid; gap: 10px; justify-self: start; }
@@ -220,7 +229,7 @@
   .hero__stage::after, .hero--3d .hero__copy::before, .hero__canvas, .hero__hint { display: none !important; }
   .hero--3d .wordmark { position: static !important; transform: none !important; font-size: 15vw !important; margin: 0 0 16px -0.04em; }
   .hero--3d .hero__fallback { position: static !important; opacity: 1 !important; filter: none !important; visibility: visible !important; }
-  .hero--3d .hero__fallback img { position: static !important; display: block; opacity: 1 !important; transform: none !important; width: auto !important; height: 4.5in !important; max-width: 100% !important; margin: 0 auto 16px; }
+  .hero--3d .hero__fallback img { position: static !important; display: block; opacity: 1 !important; visibility: visible !important; transform: none !important; width: auto !important; height: 4.5in !important; max-width: 100% !important; margin: 0 auto 16px; }
   .hero--3d .hero__copy { position: static !important; max-width: none !important; }
   .hero--3d .hero__copy > .label, .hero--3d .hero__line { transform: none !important; opacity: 1 !important; }
   .hero, .hero__fallback img { break-inside: avoid; }
