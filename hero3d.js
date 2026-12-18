@@ -14,6 +14,11 @@
 
 const THREE_URL = 'https://esm.sh/three@0.160.0';
 const LOADER_URL = 'https://esm.sh/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
+// three.js itself comes from three-hero.js, next to this file on the static host (optimization round 1): one
+// minified module with only what this script uses (tools/build-three.mjs), on the connection already open for
+// this file and the model. esm.sh (above) is only the safety net if that file cannot be loaded.
+const BUNDLE_URL = new URL('three-hero.js', import.meta.url).href;
+const loadThree = () => import(BUNDLE_URL).then((m) => [m, m], () => Promise.all([import(THREE_URL), import(LOADER_URL)]));
 const MODELS = { full: 'venus_de_milo_80k.glb', phone: 'venus_de_milo_55k.glb', lite: 'venus_de_milo_30k.glb' };
 // Giving up on a slow connection (round 6). While the still drawing is on screen (the opening
 // frame) nothing is missing, so the hero waits up to LOAD_PATIENCE; once the visitor has scrolled
@@ -261,6 +266,10 @@ async function loadBuffer(url) {
 // the statue is small, without the shimmer a sharper sampling bias would cause.
 // Reads the artwork's pixels and finds its drawn area: the box around every ink pixel (white
 // margins trimmed), then `box` = that plus a thin white margin, which becomes the texture.
+// The drawn area of hero-orchid.jpg, found once by tools/scan_artwork.py with the same rules (the in-browser
+// scan of every pixel cost about 150 ms on a mid phone before the statue could show). Used only when the
+// picture has this size; any other picture is scanned below.
+const ARTWORK_SCAN = { w: 1414, h: 2000, x0: 216, y0: 552, x1: 1314, y1: 1776, bytes: 93988 }; // tools/scan_artwork.py
 function readArtwork(image) {
   const W = image.naturalWidth;
   const H = image.naturalHeight;
@@ -272,6 +281,13 @@ function readArtwork(image) {
   ctx.fillRect(0, 0, W, H);
   ctx.drawImage(image, 0, 0);
   const rgba = ctx.getImageData(0, 0, W, H).data;
+  const known = ARTWORK_SCAN && ARTWORK_SCAN.w === W && ARTWORK_SCAN.h === H ? ARTWORK_SCAN : null;
+  const drawn = known ? { x0: known.x0, y0: known.y0, x1: known.x1, y1: known.y1 } : scanArtwork(rgba, W, H);
+  const p = Math.round(ARTWORK.pad * Math.max(drawn.x1 - drawn.x0, drawn.y1 - drawn.y0));
+  const box = { x0: drawn.x0 - p, y0: drawn.y0 - p, x1: drawn.x1 + p, y1: drawn.y1 + p };
+  return { rgba, W, H, drawn, box };
+}
+function scanArtwork(rgba, W, H) {
   const rows = new Uint32Array(H);
   const cols = new Uint32Array(W);
   for (let y = 0, i = 0; y < H; y++) {
@@ -284,10 +300,7 @@ function readArtwork(image) {
   const x0 = first(cols);
   const y0 = first(rows);
   if (x0 < 0 || y0 < 0) throw new Error('artwork has no drawing');
-  const drawn = { x0, y0, x1: last(cols) + 1, y1: last(rows) + 1 };
-  const p = Math.round(ARTWORK.pad * Math.max(drawn.x1 - drawn.x0, drawn.y1 - drawn.y0));
-  const box = { x0: drawn.x0 - p, y0: drawn.y0 - p, x1: drawn.x1 + p, y1: drawn.y1 + p };
-  return { rgba, W, H, drawn, box };
+  return { x0, y0, x1: last(cols) + 1, y1: last(rows) + 1 };
 }
 
 function makeInkTexture(THREE, art, maxAnisotropy) {
@@ -710,10 +723,9 @@ async function init(section) {
     const modelUrl = new URL(file, base).href;
     let loaders, buffer;
     // Library, model and artwork download in parallel.
-    [THREE, loaders, buffer, image] = await Promise.race([
+    [[THREE, loaders], buffer, image] = await Promise.race([
       Promise.all([
-        import(THREE_URL),
-        import(LOADER_URL),
+        loadThree(),
         loadBuffer(modelUrl),
         loadImage(new URL(tattooUrl, document.baseURI).href),
       ]),

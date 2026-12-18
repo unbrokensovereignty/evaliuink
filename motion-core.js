@@ -642,7 +642,16 @@
         .filter((x) => !(phone && /the drawing\. See it on My Flash Designs/i.test(attr(x, 'alt'))));
       for (const tag of tags.slice(0, PAGES_FIRST)) await one(abs(attr(tag, 'src'), url), absSet(attr(tag, 'srcset'), url), attr(tag, 'sizes'), /\scrossorigin\b/i.test(tag));
     };
+    // AVIF (optimization round 1): the list carries each picture's <source type="image/avif"> set as `avif`. A
+    // browser that decodes AVIF fetches that set, as the page's own <picture> will; others keep the JPEG set.
+    const avifOk = new Promise((ok) => {
+      const t = new Image();
+      t.onload = () => ok(t.naturalWidth === 1);
+      t.onerror = () => ok(false);
+      t.src = 'data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKW1kYXQSAAoIGAAGiAhoNCAyExlHh4Yhh5555oAAAJBAyRxgimo=';
+    });
     (async () => {
+      const avif = await avifOk;
       let list = null;
       if (LIST) {
         try { const r = await fetch(LIST); list = r.ok ? ((await r.json()) || {}).pages || null : null; } catch { list = null; }
@@ -657,7 +666,7 @@
             // its HTML is read once, and only where its media matches (the title drawing pages: not on phones).
             const shown = items.filter((x) => !x.media || matchMedia(x.media).matches);
             if (shown.some((x) => x.html)) await fromHtml(url);
-            else for (const it of shown.slice(0, PAGES_FIRST)) await one(abs(it.src, LIST), absSet(it.srcset, LIST), it.sizes || '', !!it.cors);
+            else for (const it of shown.slice(0, PAGES_FIRST)) await one(abs(it.src, LIST), absSet(avif && it.avif ? it.avif : it.srcset, LIST), it.sizes || '', !!it.cors);
           } else await fromHtml(url);
         } catch { /* offline, or a page that cannot be read: skip it */ }
         mark(key);
