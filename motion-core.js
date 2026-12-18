@@ -515,6 +515,9 @@
 // -----------------------------------------------------------------------------------------------------
 (() => {
   if (!('Promise' in window) || !document.querySelectorAll) return;
+  // This file's own address (read now, while it runs): prefetch.json sits next to it (locally shared/js/, live the
+  // static host).
+  const SELF = (document.currentScript && document.currentScript.src) || (document.querySelector('script[src*="motion-core.js"]') || {}).src || '';
   const conn = navigator.connection || {};
   if (conn.saveData) return;
   const type = conn.effectiveType || '';
@@ -585,44 +588,130 @@
   }, { passive: true });
 
   // The first pictures of the other pages in the menu, into the browser's cache, one at a time, each in a
-  // quiet moment. The page's HTML is only read for its first <img> tags (a text search, no page is built or run).
+  // quiet moment (fix-r2-a, bug hunt 2026-12-18):
+  // - Once per visit: a page whose pictures were fetched (or that was visited) is remembered for the visit
+  //   (sessionStorage), so later page views fetch nothing more.
+  // - From a small list next to this file (prefetch.json, written by build.mjs and, for the static host, by
+  //   tools/export-squarespace.mjs): the first pictures of each page with their srcset/sizes, so the browser picks
+  //   the same copy the page will. No other page's HTML is downloaded or read for pages on the list.
+  // - Pictures this screen size will not show are skipped (the flash drawing beside a title on phones; the 2nd
+  //   and later photos of a flash card are not on the list).
+  // - A page missing from the list (live: About, FAQ and Book, whose pictures are Squarespace image blocks) falls
+  //   back to reading its HTML once per visit for its first <img> tags (a text search, no page is built or run).
   let others = false;
+  const keyOf = (path) => path.replace(/\/+$/, '').split('/').pop().replace(/\.html?$/i, '') || 'index';
+  const STORE = 'evl-prefetched';
+  const LIST = (() => { try { return SELF ? new URL('prefetch.json', SELF).href : ''; } catch { return ''; } })();
   function otherPages() {
     if (others || /2g|3g/.test(type) || !window.fetch) return;
     others = true;
+    let seenKeys = [];
+    try { seenKeys = JSON.parse(sessionStorage.getItem(STORE) || '[]') || []; } catch { seenKeys = []; }
+    const mark = (k) => { if (!seenKeys.includes(k)) seenKeys.push(k); try { sessionStorage.setItem(STORE, JSON.stringify(seenKeys)); } catch { /* private mode */ } };
+    mark(keyOf(location.pathname)); // this page's own pictures are loading now
     const here = location.pathname.replace(/\/$/, '');
     const urls = [...new Set([...document.querySelectorAll('header a[href], #header a[href]')]
       .map((a) => { try { return new URL(a.href, location.href); } catch { return null; } })
       .filter((u) => u && u.origin === location.origin && /^https?:$/.test(u.protocol) && u.pathname.replace(/\/$/, '') !== here && !/\.(jpe?g|png|gif|webp|pdf)$/i.test(u.pathname))
-      .map((u) => u.origin + u.pathname))].slice(0, 6);
+      .map((u) => u.origin + u.pathname))].filter((u) => !seenKeys.includes(keyOf(new URL(u).pathname))).slice(0, 6);
+    if (!urls.length) return;
+    const phone = matchMedia('(max-width: 767px)').matches;
     const abs = (v, base) => { try { return new URL(v.replace(/&amp;/g, '&'), base).href; } catch { return ''; } };
+    const absSet = (set, base) => (set || '').split(',').map((c) => c.trim()).filter(Boolean)
+      .map((c) => { const [u, ...d] = c.split(/\s+/); return [abs(u, base), ...d].join(' '); }).join(', ');
     const attr = (tag, name) => (tag.match(new RegExp(`\\s${name}\\s*=\\s*"([^"]*)"`, 'i')) || [])[1] || '';
-    const one = (src, srcset, sizes) => new Promise((ok) => {
+    const one = (src, srcset, sizes, cors) => new Promise((ok) => {
       const i = new Image();
       i.decoding = 'async';
       if ('fetchPriority' in i) i.fetchPriority = 'low';
+      if (cors) i.crossOrigin = 'anonymous'; // same request mode as the page's own <img crossorigin>, so the cache is reused
       i.onload = i.onerror = () => ok();
       if (sizes) i.sizes = sizes;
       if (srcset) i.srcset = srcset;
       i.src = src;
     });
     const quiet = () => new Promise((ok) => idle(ok));
+    const fromHtml = async (url) => {
+      const res = await fetch(url, { credentials: 'same-origin' });
+      if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return;
+      const html = await res.text();
+      const main = html.indexOf('<main');
+      const tags = ((main < 0 ? '' : html.slice(main)).match(/<img\b[^>]*>/gi) || [])
+        .filter((x) => /\s(src|srcset)\s*=/i.test(x))
+        // The flash drawing beside a title is not shown on phones (its alt names it).
+        .filter((x) => !(phone && /the drawing\. See it on My Flash Designs/i.test(attr(x, 'alt'))));
+      for (const tag of tags.slice(0, PAGES_FIRST)) await one(abs(attr(tag, 'src'), url), absSet(attr(tag, 'srcset'), url), attr(tag, 'sizes'), /\scrossorigin\b/i.test(tag));
+    };
     (async () => {
+      let list = null;
+      if (LIST) {
+        try { const r = await fetch(LIST); list = r.ok ? ((await r.json()) || {}).pages || null : null; } catch { list = null; }
+      }
       for (const url of urls) {
+        const key = keyOf(new URL(url).pathname);
         try {
           await quiet();
-          const res = await fetch(url, { credentials: 'same-origin' });
-          if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) continue;
-          const html = await res.text();
-          const main = html.indexOf('<main');
-          const tags = (main < 0 ? '' : html.slice(main)).match(/<img\b[^>]*>/gi) || [];
-          for (const tag of tags.filter((x) => /\s(src|srcset)\s*=/i.test(x)).slice(0, PAGES_FIRST)) {
-            const srcset = attr(tag, 'srcset').split(',').map((c) => c.trim()).filter(Boolean)
-              .map((c) => { const [u, ...d] = c.split(/\s+/); return [abs(u, url), ...d].join(' '); }).join(', ');
-            await one(abs(attr(tag, 'src'), url), srcset, attr(tag, 'sizes'));
-          }
+          const items = list && Object.prototype.hasOwnProperty.call(list, key) ? list[key] : null;
+          if (Array.isArray(items)) {
+            // An entry {html: true} stands for a page whose pictures are not ours (live Squarespace image blocks):
+            // its HTML is read once, and only where its media matches (the title drawing pages: not on phones).
+            const shown = items.filter((x) => !x.media || matchMedia(x.media).matches);
+            if (shown.some((x) => x.html)) await fromHtml(url);
+            else for (const it of shown.slice(0, PAGES_FIRST)) await one(abs(it.src, LIST), absSet(it.srcset, LIST), it.sizes || '', !!it.cors);
+          } else await fromHtml(url);
         } catch { /* offline, or a page that cannot be read: skip it */ }
+        mark(key);
       }
     })();
   }
+})();
+
+// -----------------------------------------------------------------------------------------------------
+// 8. Phone menu button state, and Instagram links in a new tab (fix-r2-a, bug hunt 2026-12-18, features P2/P3).
+// - Squarespace's MENU/CLOSE button (button.header-burger-btn) swaps its hidden "Open Menu"/"Close Menu" name but
+//   has no aria-expanded or aria-controls, so screen readers are not told whether the menu is open. Here it gets
+//   aria-controls (the menu panel, given an id if it has none) and aria-expanded, kept in step with Squarespace's
+//   own open state (body.header--menu-open, or the button's burger--active class).
+// - Every Instagram link opens in a new tab with rel="noopener noreferrer" (Squarespace's own footer and header
+//   icons have target=_blank and an empty rel; the kit's own links already carry both).
+// Locally (no Squarespace header) the menu part does nothing.
+// -----------------------------------------------------------------------------------------------------
+(() => {
+  const insta = () => {
+    for (const a of document.querySelectorAll('a[href*="instagram.com"]')) {
+      if (a.target !== '_blank') a.target = '_blank';
+      const rel = new Set((a.getAttribute('rel') || '').split(/\s+/).filter(Boolean));
+      if (!rel.has('noopener') || !rel.has('noreferrer')) { rel.add('noopener'); rel.add('noreferrer'); a.setAttribute('rel', [...rel].join(' ')); }
+    }
+  };
+  const set = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
+  const sync = () => {
+    const btns = document.querySelectorAll('.header-burger-btn');
+    if (!btns.length) return false;
+    const menu = document.querySelector('.header-menu');
+    if (menu && !menu.id) menu.id = 'evl-header-menu';
+    const open = document.body.classList.contains('header--menu-open');
+    for (const b of btns) {
+      if (menu) set(b, 'aria-controls', menu.id);
+      set(b, 'aria-expanded', String(open || b.classList.contains('burger--active')));
+    }
+    return true;
+  };
+  const start = () => {
+    insta();
+    if (!('MutationObserver' in window)) { sync(); return; }
+    const watch = () => {
+      const mo = new MutationObserver(sync);
+      mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      for (const b of document.querySelectorAll('.header-burger-btn')) mo.observe(b, { attributes: true, attributeFilter: ['class'] });
+    };
+    if (sync()) { watch(); return; }
+    // The header may still be building: wait for the button (up to 10 s), then keep it in step.
+    const header = document.getElementById('header');
+    if (!header) return;
+    const wait = new MutationObserver(() => { if (sync()) { wait.disconnect(); insta(); watch(); } });
+    wait.observe(header, { childList: true, subtree: true });
+    setTimeout(() => wait.disconnect(), 10000);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
 })();
